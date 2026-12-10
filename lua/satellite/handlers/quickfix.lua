@@ -39,21 +39,54 @@ function handler.setup(config0, update)
   })
 end
 
+--- @class Satellite.Handlers.Quickfix.Cache
+--- @field id integer
+--- @field changedtick integer
+--- @field rows table<integer,integer[]> Sorted 0-based rows of items, by buffer
+
+local cache --- @type Satellite.Handlers.Quickfix.Cache?
+
+--- Returns the sorted 0-based rows of quickfix items in each buffer, reading the
+--- quickfix list only when it changed.
+--- @return table<integer,integer[]>
+local function get_rows()
+  local info = vim.fn.getqflist({ id = 0, changedtick = 0 })
+  if cache and cache.id == info.id and cache.changedtick == info.changedtick then
+    return cache.rows
+  end
+
+  local rows = {} --- @type table<integer,integer[]>
+  for _, item in ipairs(vim.fn.getqflist()) do
+    local buf_rows = rows[item.bufnr]
+    if not buf_rows then
+      buf_rows = {}
+      rows[item.bufnr] = buf_rows
+    end
+    local lnum = item.lnum --[[@as integer]]
+    buf_rows[#buf_rows + 1] = math.max(lnum - 1, 0)
+  end
+  for _, buf_rows in pairs(rows) do
+    table.sort(buf_rows)
+  end
+
+  cache = { id = info.id, changedtick = info.changedtick, rows = rows }
+  return rows
+end
+
 function handler.update(bufnr, winid)
   local marks = {} --- @type {count: integer}[]
-  for _, item in ipairs(vim.fn.getqflist()) do
-    if item.bufnr == bufnr then
-      local pos = util.row_to_barpos(winid, item.lnum)
+  local map_row = util.row_to_barpos_mapper(winid)
+  for _, row in ipairs(get_rows()[bufnr] or {}) do
+    local pos = map_row(row)
 
-      local count = 1
-      if marks[pos] and marks[pos].count then
-        count = marks[pos].count + 1
-      end
-
-      marks[pos] = {
-        count = count,
-      }
+    local count = 1
+    if marks[pos] and marks[pos].count then
+      count = marks[pos].count + 1
     end
+
+    marks[pos] = {
+      count = count,
+    }
   end
 
   local ret = {} --- @type Satellite.Mark[]

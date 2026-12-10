@@ -36,11 +36,16 @@ local async = require 'satellite.async'
 --- @field setup? fun(user_config: Satellite.Handlers.BaseConfig, update: fun())
 ---
 --- This function is called when the handler needs to update. It must return
---- a list of SatelliteMark's
---- @field update async fun(bufnr: integer, winid: integer): Satellite.Mark[]
+--- a list of SatelliteMark's, or nil to keep the current marks.
+--- @field update async fun(bufnr: integer, winid: integer): Satellite.Mark[]?
 ---
 --- @field package ns integer
+---
+--- Latest render of each window, used to drop the results of older renders.
+--- @field package renders table<integer,integer>
 local Handler = {}
+
+local render_seq = 0
 
 local M = {}
 
@@ -122,12 +127,26 @@ function Handler:render(winid, bwinid)
   end
 
   local bufnr = api.nvim_win_get_buf(winid)
-  local max_pos = api.nvim_buf_line_count(bbufnr) - 1
+  render_seq = render_seq + 1
+  local seq = render_seq
+  self.renders[winid] = seq
   local marks = self.update(bufnr, winid)
+
+  -- Drop the result if a newer render of this window started while this one
+  -- yielded, or if the handler has nothing new.
+  if self.renders[winid] ~= seq then
+    return
+  end
+  self.renders[winid] = nil
+  if not marks then
+    return
+  end
 
   if not api.nvim_buf_is_loaded(bbufnr) or not api.nvim_buf_is_valid(bufnr) then
     return
   end
+
+  local max_pos = api.nvim_buf_line_count(bbufnr) - 1
 
   api.nvim_buf_clear_namespace(bbufnr, self.ns, 0, -1)
 
@@ -149,6 +168,7 @@ function M.register(spec)
   vim.validate('update', spec.update, 'function')
 
   spec.ns = api.nvim_create_namespace('satellite.Handler.' .. spec.name)
+  spec.renders = {}
   setmetatable(spec, { __index = Handler })
 
   table.insert(M.handlers, spec)

@@ -21,10 +21,19 @@ local config = {
 --- @class Satellite.Handlers.Search.CacheElem
 --- @field changedtick integer
 --- @field pattern string
---- @field matches integer[]
+--- @field matches table<integer,integer> Match count by line number
+--- @field lnums integer[] Matching line numbers in ascending order
 
 --- @type table<integer, Satellite.Handlers.Search.CacheElem>
 local cache = {}
+
+-- Pattern of the latest match scan of each buffer, used to abandon scans for
+-- an outdated pattern.
+local scans = {} --- @type table<integer,string>
+
+-- Latest update of each window, used to abandon superseded updates.
+local update_seq = 0
+local updates = {} --- @type table<integer,integer>
 
 local function is_search_mode()
   if
@@ -63,7 +72,8 @@ end
 --- @async
 --- @param bufnr integer
 --- @param pattern? string
---- @return table<integer,integer>
+--- @return table<integer,integer>? matches nil if the buffer is being scanned for a newer pattern
+--- @return integer[]? lnums
 local function update_matches(bufnr, pattern)
   pattern = pattern or get_pattern()
   pattern = smartcaseify(pattern)
@@ -73,19 +83,25 @@ local function update_matches(bufnr, pattern)
     and cache[bufnr].changedtick == vim.b[bufnr].changedtick
     and (not pattern or cache[bufnr].pattern == pattern)
   then
-    return cache[bufnr].matches
+    return cache[bufnr].matches, cache[bufnr].lnums
   end
 
   local matches = {} --- @type table<integer,integer>
+  local lnums = {} --- @type integer[]
 
   if pattern and pattern ~= '' then
     local lines = api.nvim_buf_get_lines(bufnr, 0, -1, true)
 
     local pred = util.winbuf_pred(bufnr)
+    scans[bufnr] = pattern
 
     for lnum, line in async.ipairs(lines) do
+      if scans[bufnr] ~= pattern then
+        -- The scan for the newer pattern refreshes the scrollbar when done.
+        return
+      end
       if pred() == false then
-        return {}
+        return {}, {}
       end
       local count = 1
       repeat
@@ -102,6 +118,9 @@ local function update_matches(bufnr, pattern)
         end
         count = count + 1
       until col == -1
+      if matches[lnum] then
+        lnums[#lnums + 1] = lnum
+      end
     end
   end
 
@@ -109,9 +128,10 @@ local function update_matches(bufnr, pattern)
     pattern = pattern,
     changedtick = vim.b[bufnr].changedtick,
     matches = matches,
+    lnums = lnums,
   }
 
-  return matches
+  return matches, lnums
 end
 
 --- @async
@@ -173,7 +193,14 @@ end
 
 --- @async
 function handler.update(bufnr, winid)
-  local matches = update_matches(bufnr)
+  update_seq = update_seq + 1
+  local update = update_seq
+  updates[winid] = update
+
+  local matches, lnums = update_matches(bufnr)
+  if not matches or not lnums then
+    return
+  end
 
   if not api.nvim_buf_is_valid(bufnr) or not api.nvim_win_is_valid(winid) then
     return {}
@@ -184,12 +211,18 @@ function handler.update(bufnr, winid)
   local cursor_lnum = api.nvim_win_get_cursor(winid)[1]
 
   local pred = util.winbuf_pred(bufnr, winid)
+  local map_row = util.row_to_barpos_mapper(winid)
 
-  for lnum, count in async.pairs(matches) do
+  for _, lnum in async.ipairs(lnums) do
+    if updates[winid] ~= update then
+      -- A newer update of this window started while this one yielded.
+      return
+    end
     if pred() == false then
       return {}
     end
-    local pos = util.row_to_barpos(winid, lnum - 1)
+    local count = matches[lnum]
+    local pos = map_row(lnum - 1)
 
     local count0 = count
     if marks[pos] and marks[pos].count then
@@ -208,6 +241,8 @@ function handler.update(bufnr, winid)
       }
     end
   end
+
+  updates[winid] = nil
 
   local ret = {} --- @type Satellite.Mark[]
 

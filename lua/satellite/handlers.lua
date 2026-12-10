@@ -72,13 +72,12 @@ end
 --- @param m Satellite.Mark
 --- @param max_pos integer
 function Handler:apply_mark(bufnr, m, max_pos)
-  if m.pos > max_pos then
-    return
-  end
+  -- Keep marks that round past either end of the scrollbar.
+  local pos = math.max(0, math.min(m.pos, max_pos))
 
   --- @type vim.api.keyset.set_extmark
   local opts = {
-    id = not m.unique and m.pos + 1 or nil,
+    id = not m.unique and pos + 1 or nil,
     priority = self.config.priority,
   }
 
@@ -92,14 +91,14 @@ function Handler:apply_mark(bufnr, m, max_pos)
     opts.sign_hl_group = m.highlight
   end
 
-  local ok, err = pcall(api.nvim_buf_set_extmark, bufnr, self.ns, m.pos, 0, opts)
+  local ok, err = pcall(api.nvim_buf_set_extmark, bufnr, self.ns, pos, 0, opts)
   if not ok then
     print(
       string.format(
         'error(satellite.nvim): handler=%s buf=%d row=%d opts=%s, err="%s"',
         self.name,
         bufnr,
-        m.pos,
+        pos,
         vim.inspect(opts, { newline = ' ', indent = '' }),
         err
       )

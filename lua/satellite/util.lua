@@ -27,19 +27,19 @@ function M.invalidate_virtual_line_count_cache(winid)
   virtual_line_count_cache[winid] = nil
 end
 
---- Returns the count of virtual lines between the specified start and end lines
---- (both inclusive), in the specified window. A closed fold counts as one
---- virtual line.
+--- Returns the count of virtual lines between the specified start and end rows
+--- (0-based, both inclusive), in the specified window. A closed fold counts as
+--- one virtual line. Returns 0 when `vend` is before `start`.
 --- @param winid integer
 --- @param start integer
---- @param vend? integer
+--- @param vend? integer Defaults to the last row.
 --- @return integer
 function M.virtual_line_count(winid, start, vend)
   local buf = api.nvim_win_get_buf(winid)
   local max_vend = api.nvim_buf_line_count(buf) - 1
-  vend = vend or max_vend
+  vend = math.min(vend or max_vend, max_vend)
 
-  if vend == 0 then
+  if vend < start then
     return 0
   end
 
@@ -48,31 +48,13 @@ function M.virtual_line_count(winid, start, vend)
     return cached
   end
 
-  if api.nvim_win_text_height then
-    local res = api.nvim_win_text_height(winid, {
-      start_row = start,
-      end_row = math.min(vend, max_vend),
-    })
-    --- @cast res -string
-    virtual_line_count_cache[winid][start][vend] = res.all
-    return res.all
-  end
-
-  return api.nvim_win_call(winid, function()
-    local vline = 0
-    local line = start
-    while line <= vend do
-      vline = vline + 1
-      local foldclosedend = fn.foldclosedend(line)
-      if foldclosedend ~= -1 then
-        line = foldclosedend
-      end
-      -- This function is called a lot so cache every line
-      virtual_line_count_cache[winid][start][line] = vline
-      line = line + 1
-    end
-    return vline
-  end)
+  local res = api.nvim_win_text_height(winid, {
+    start_row = start,
+    end_row = vend,
+  })
+  --- @cast res -string
+  virtual_line_count_cache[winid][start][vend] = res.all
+  return res.all
 end
 
 --- @type table<integer,integer[]>
@@ -107,7 +89,7 @@ function M.virtual_topline_lookup(winid)
   end
 
   local winheight = M.get_winheight(winid)
-  local total_vlines = M.virtual_line_count(winid, 1)
+  local total_vlines = M.virtual_line_count(winid, 0)
   if not (total_vlines > 1 and winheight > 1) then
     virtual_topline_lookup_cache[winid] = {}
     return virtual_topline_lookup_cache[winid]
@@ -170,15 +152,26 @@ function M.round(x)
   return math.floor(x + 0.5)
 end
 
+--- Returns the count of virtual lines below the first row, i.e. the scrollbar
+--- range that rows are mapped onto.
+--- @param winid integer
+--- @return integer
+local function virtual_span(winid)
+  return M.virtual_line_count(winid, 1)
+end
+
 --- @param winid integer
 --- @param row integer
 --- @param row2 integer
 --- @return number
 local function height_to_virtual(winid, row, row2)
-  local vlinecount0 = M.virtual_line_count(winid, 1) - 1
+  local span = virtual_span(winid)
+  if span == 0 then
+    return 0
+  end
   local vheight = M.virtual_line_count(winid, row, row2)
   local winheight0 = M.get_winheight(winid) - 1
-  return winheight0 * vheight / vlinecount0
+  return winheight0 * vheight / span
 end
 
 --- @param winid integer
@@ -193,6 +186,8 @@ function M.height_to_virtual(winid, row, row2)
   return height
 end
 
+--- Map a 0-based buffer row to a scrollbar row: the first row maps to 0 and the
+--- last row to the last scrollbar row.
 --- @param winid integer
 --- @param row integer
 --- @return integer, number
@@ -207,13 +202,13 @@ end
 --- @return fun(row: integer): integer
 function M.row_to_barpos_mapper(winid)
   local max_row = api.nvim_buf_line_count(api.nvim_win_get_buf(winid)) - 1
-  local total = M.virtual_line_count(winid, 1) - 1
+  local total = virtual_span(winid)
   local height = M.get_winheight(winid) - 1
   local previous_row, count = 0, 0
 
   return function(row)
     row = math.min(row, max_row)
-    if row == 0 then
+    if row <= 0 or total == 0 then
       return 0
     end
 

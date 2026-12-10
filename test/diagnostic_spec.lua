@@ -184,4 +184,15 @@ describe('diagnostic scrollbars', function()
     end)
     eq(expected, diagnostic_marks())
   end)
+
+  it('renders a diagnostic on the last line of a short buffer', function()
+    exec_lua(function()
+      -- 30 lines in a 22-row window used to map the last line past the bar.
+      vim.o.laststatus = 2
+      vim.api.nvim_buf_set_lines(0, 30, -1, false, {})
+      local ns = vim.api.nvim_create_namespace('test.last')
+      vim.diagnostic.set(ns, 0, { { lnum = 29, col = 0, message = 'warning', severity = 2 } })
+    end)
+    eq({ { 21, '-', 'SatelliteDiagnosticWarn' } }, diagnostic_marks())
+  end)
 end)

@@ -35,7 +35,7 @@ local function set_topline(winid, linenr)
     local topline = util.visible_line_range(winid)
     -- Use virtual lines to figure out how much to scroll up. winline() doesn't
     -- accommodate wrapped lines.
-    local virtual_line = util.virtual_line_count(winid, topline, fn.line('.'))
+    local virtual_line = util.virtual_line_count(winid, topline - 1, fn.line('.') - 1)
     if virtual_line > 1 then
       vim.cmd('keepjumps normal! ' .. (virtual_line - 1) .. t '<c-e>')
     end

@@ -75,7 +75,7 @@ require('satellite').setup {
     marks = {
       enable = true,
       show_builtins = false, -- shows the builtin marks like [ ] < >
-      key = 'm'
+      key = 'm', -- mark keymaps prefix, only used on Neovim without the MarkSet event
       -- Highlights:
       -- SatelliteMark (default links to Normal)
     },

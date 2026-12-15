@@ -49,7 +49,7 @@ of the default settings:
         },
         marks = {
           enable = true,
-          key =  'm',
+          key =  'm', -- only used on Neovim without the MarkSet event
           show_builtins = false, -- shows the builtin marks like [ ] < >
         },
       },

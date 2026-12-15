@@ -24,8 +24,22 @@ local function mark_set_keymap(key, m)
   end
 end
 
---- @param key string|false
+--- @param key string|false only used when Neovim has no MarkSet event
 return function(key)
+  local group = api.nvim_create_augroup('satellite_autocmd_mark', {})
+
+  -- MarkSet is triggered for every way of setting or deleting a mark, so no
+  -- keymaps or command hooks are needed.
+  if fn.exists('##MarkSet') == 1 then
+    api.nvim_create_autocmd('MarkSet', {
+      group = group,
+      callback = function(ev)
+        exec_autocmd { mark = ev.data.name }
+      end,
+    })
+    return
+  end
+
   -- false disables the mark keymaps; '' would map every bare letter.
   if key and key ~= '' then
     for code = string.byte('A'), string.byte('Z') do
@@ -36,8 +50,6 @@ return function(key)
       mark_set_keymap(key, string.char(code))
     end
   end
-
-  local group = api.nvim_create_augroup('satellite_autocmd_mark', {})
 
   for _, cmd in ipairs { 'k', 'mar', 'delm' } do
     util.on_cmd(cmd, group, function()

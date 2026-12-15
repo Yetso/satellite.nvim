@@ -240,6 +240,11 @@ function handler.update(bufnr, winid)
     end
   end
 
+  -- The last iteration can yield, so a newer update may have started since the
+  -- last check. Clearing its marker would make it drop its own result.
+  if updates[winid] ~= update then
+    return
+  end
   updates[winid] = nil
 
   local ret = {} --- @type Satellite.Mark[]

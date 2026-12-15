@@ -109,6 +109,11 @@ end
 --- @param winid integer
 --- @return integer bar_winid
 local function get_or_create_view(winid)
+  -- The cached line counts can be from another buffer or from before folds or
+  -- wrapping changed, so drop them before computing the bar position. The
+  -- handlers that run after this reuse the fresh counts.
+  util.invalidate_virtual_line_count_cache(winid)
+
   local cfg = {
     win = winid,
     relative = 'win',
@@ -162,8 +167,6 @@ end
 --- @param bwinid integer
 --- @param winid integer
 local function render(bwinid, winid)
-  util.invalidate_virtual_line_count_cache(winid)
-
   render_scrollbar(winid, bwinid)
 
   local Handlers = require('satellite.handlers')

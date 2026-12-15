@@ -58,4 +58,28 @@ describe('quickfix scrollbars', function()
     end)
     eq({ 1 }, quickfix_rows())
   end)
+
+  it('follows items whose lines move after an edit', function()
+    exec_lua(function()
+      vim.fn.setqflist({ { bufnr = 1, lnum = 20, text = 'middle' } })
+      require('satellite.view').refresh_bars()
+    end)
+    -- 21 * 19 / 29 rows down
+    eq({ 14 }, quickfix_rows())
+
+    exec_lua(function()
+      -- Adding lines above shifts the item's line number, but not the list's
+      -- changedtick.
+      vim.api.nvim_buf_set_lines(0, 0, 0, false, vim.split(('x'):rep(10), ''))
+      require('satellite.view').refresh_bars()
+    end)
+    eq(
+      30,
+      exec_lua(function()
+        return vim.fn.getqflist()[1].lnum
+      end)
+    )
+    -- 21 * 29 / 39 rows down
+    eq({ 16 }, quickfix_rows())
+  end)
 end)

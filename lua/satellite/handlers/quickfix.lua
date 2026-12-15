@@ -42,16 +42,27 @@ end
 --- @class Satellite.Handlers.Quickfix.Cache
 --- @field id integer
 --- @field changedtick integer
+--- @field bufnr integer buffer the rows were last read for
+--- @field buftick integer `changedtick` of that buffer
 --- @field rows table<integer,integer[]> Sorted 0-based rows of items, by buffer
 
 local cache --- @type Satellite.Handlers.Quickfix.Cache?
 
 --- Returns the sorted 0-based rows of quickfix items in each buffer, reading the
---- quickfix list only when it changed.
+--- quickfix list only when it or the buffer changed. Editing a buffer shifts the
+--- line numbers of its items without changing the list's `changedtick`.
+--- @param bufnr integer
 --- @return table<integer,integer[]>
-local function get_rows()
+local function get_rows(bufnr)
   local info = vim.fn.getqflist({ id = 0, changedtick = 0 })
-  if cache and cache.id == info.id and cache.changedtick == info.changedtick then
+  local buftick = api.nvim_buf_get_changedtick(bufnr)
+  if
+    cache
+    and cache.id == info.id
+    and cache.changedtick == info.changedtick
+    and cache.bufnr == bufnr
+    and cache.buftick == buftick
+  then
     return cache.rows
   end
 
@@ -69,14 +80,20 @@ local function get_rows()
     table.sort(buf_rows)
   end
 
-  cache = { id = info.id, changedtick = info.changedtick, rows = rows }
+  cache = {
+    id = info.id,
+    changedtick = info.changedtick,
+    bufnr = bufnr,
+    buftick = buftick,
+    rows = rows,
+  }
   return rows
 end
 
 function handler.update(bufnr, winid)
   local marks = {} --- @type {count: integer}[]
   local map_row = util.row_to_barpos_mapper(winid)
-  for _, row in ipairs(get_rows()[bufnr] or {}) do
+  for _, row in ipairs(get_rows(bufnr)[bufnr] or {}) do
     local pos = map_row(row)
 
     local count = 1

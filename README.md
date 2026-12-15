@@ -48,7 +48,7 @@ require('satellite').setup {
       enable = true,
       -- Highlights:
       -- - SatelliteSearch (default links to Search)
-      -- - SatelliteSearchCurrent (default links to SearchCurrent)
+      -- - SatelliteSearchCurrent (default links to CurSearch)
     },
     diagnostic = {
       enable = true,

@@ -152,7 +152,12 @@ local function setup_hl()
     fg = api.nvim_get_hl(0, { name = 'Search', link = false }).bg,
   })
 
+  -- Neovim names the current match group CurSearch, SearchCurrent is only
+  -- kept for color schemes that define it.
   local sc_hl = api.nvim_get_hl(0, { name = 'SearchCurrent', link = false })
+  if not next(sc_hl) then
+    sc_hl = api.nvim_get_hl(0, { name = 'CurSearch', link = false })
+  end
   if next(sc_hl) then
     api.nvim_set_hl(0, HIGHLIGHT_CURRENT, {
       default = true,

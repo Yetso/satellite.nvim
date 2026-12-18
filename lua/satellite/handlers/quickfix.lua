@@ -42,58 +42,44 @@ end
 --- @class Satellite.Handlers.Quickfix.Cache
 --- @field id integer
 --- @field changedtick integer
---- @field bufnr integer buffer the rows were last read for
---- @field buftick integer `changedtick` of that buffer
---- @field rows table<integer,integer[]> Sorted 0-based rows of items, by buffer
+--- @field bufs table<integer,{buftick: integer, rows: integer[]}> Sorted 0-based rows of items, by buffer
 
 local cache --- @type Satellite.Handlers.Quickfix.Cache?
 
---- Returns the sorted 0-based rows of quickfix items in each buffer, reading the
+--- Returns the sorted 0-based rows of quickfix items in a buffer, reading the
 --- quickfix list only when it or the buffer changed. Editing a buffer shifts the
 --- line numbers of its items without changing the list's `changedtick`.
 --- @param bufnr integer
---- @return table<integer,integer[]>
+--- @return integer[]
 local function get_rows(bufnr)
   local info = vim.fn.getqflist({ id = 0, changedtick = 0 })
+  if not cache or cache.id ~= info.id or cache.changedtick ~= info.changedtick then
+    cache = { id = info.id, changedtick = info.changedtick, bufs = {} }
+  end
+
   local buftick = api.nvim_buf_get_changedtick(bufnr)
-  if
-    cache
-    and cache.id == info.id
-    and cache.changedtick == info.changedtick
-    and cache.bufnr == bufnr
-    and cache.buftick == buftick
-  then
-    return cache.rows
+  local entry = cache.bufs[bufnr]
+  if entry and entry.buftick == buftick then
+    return entry.rows
   end
 
-  local rows = {} --- @type table<integer,integer[]>
+  local rows = {} --- @type integer[]
   for _, item in ipairs(vim.fn.getqflist()) do
-    local buf_rows = rows[item.bufnr]
-    if not buf_rows then
-      buf_rows = {}
-      rows[item.bufnr] = buf_rows
+    if item.bufnr == bufnr then
+      local lnum = item.lnum --[[@as integer]]
+      rows[#rows + 1] = math.max(lnum - 1, 0)
     end
-    local lnum = item.lnum --[[@as integer]]
-    buf_rows[#buf_rows + 1] = math.max(lnum - 1, 0)
   end
-  for _, buf_rows in pairs(rows) do
-    table.sort(buf_rows)
-  end
+  table.sort(rows)
 
-  cache = {
-    id = info.id,
-    changedtick = info.changedtick,
-    bufnr = bufnr,
-    buftick = buftick,
-    rows = rows,
-  }
+  cache.bufs[bufnr] = { buftick = buftick, rows = rows }
   return rows
 end
 
 function handler.update(bufnr, winid)
   local marks = {} --- @type {count: integer}[]
   local map_row = util.row_to_barpos_mapper(winid)
-  for _, row in ipairs(get_rows(bufnr)[bufnr] or {}) do
+  for _, row in ipairs(get_rows(bufnr)) do
     local pos = map_row(row)
 
     local count = 1
